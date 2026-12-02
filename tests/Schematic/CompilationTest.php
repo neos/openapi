@@ -59,7 +59,7 @@ final class CompilationTest extends TestCase
         $schemas = $this->arrayAt($this->compile(), 'components', 'schemas');
 
         self::assertSame(
-            ['Author', 'AuthorFilter', 'AuthorName', 'AuthorNames', 'PostCount', 'PostStatus', 'ProblemDocument'],
+            ['Author', 'AuthorFilter', 'AuthorName', 'AuthorNames', 'PostCount', 'PostStatus', 'ProblemDocument', 'Topics'],
             array_keys($schemas),
         );
     }
