@@ -24,7 +24,9 @@ use Neos\OpenApi\Tests\Compilation\Fixtures\AnonymousAuthContextApi;
 use Neos\OpenApi\Tests\Compilation\Fixtures\AuthorApi;
 use Neos\OpenApi\Tests\Compilation\Fixtures\CollidingPathApi;
 use Neos\OpenApi\Tests\Compilation\Fixtures\Invalid\MissingReturnTypeApi;
+use Neos\OpenApi\Tests\Compilation\Fixtures\Invalid\RejectedDefaultApi;
 use Neos\OpenApi\Tests\Compilation\Fixtures\OptionalPathParameterApi;
+use Neos\OpenApi\Tests\Compilation\Fixtures\PagedPostApi;
 use Neos\OpenApi\Tests\Compilation\Fixtures\PostApi;
 use Neos\OpenApi\Tests\Compilation\Fixtures\ProxiedPostApi;
 use Neos\OpenApi\Tests\Compilation\Fixtures\RawRequestApi;
@@ -139,6 +141,38 @@ final class ApiCompilerTest extends TestCase
         self::assertSame(['query', 'query'], $sources);
         // an argument with a default is not required
         self::assertFalse($entry->arguments[0]->required);
+    }
+
+    public function testAParameterWhoseSchemaDeclaresADefaultIsOptional(): void
+    {
+        $compiled = $this->compiler->compile($this->definition()->withOperationsFrom(PagedPostApi::class));
+        $entry = $compiled->dispatchTable->find(RelativePath::fromString('/posts'), HttpMethod::GET);
+
+        self::assertNotNull($entry);
+        self::assertFalse($entry->arguments[0]->required);
+        self::assertSame(0, $entry->arguments[0]->default);
+        $document = $this->document($compiled);
+        self::assertArrayNotHasKey('required', $this->arrayAt($document, 'paths', '/posts', 'get', 'parameters', 0));
+        // the document already says what an absent one is: the type's own schema carries the default
+        self::assertSame(0, $this->arrayAt($document, 'components', 'schemas', 'PostOffset')['default']);
+    }
+
+    public function testAPathParameterStaysRequiredWhateverItsSchemaDeclares(): void
+    {
+        $entry = $this->compiler->compile($this->definition()->withOperationsFrom(PagedPostApi::class))
+            ->dispatchTable->find(RelativePath::fromString('/pages/{page}'), HttpMethod::GET);
+
+        self::assertNotNull($entry);
+        self::assertTrue($entry->arguments[0]->required);
+        self::assertNull($entry->arguments[0]->default);
+    }
+
+    public function testADefaultItsOwnSchemaRejectsFailsLoudly(): void
+    {
+        $this->expectException(InvalidApiDefinitionException::class);
+        $this->expectExceptionCode(1783500424);
+        $this->expectExceptionMessageMatches('/declares the default -1, which the schema itself rejects/');
+        $this->compiler->compile($this->definition()->withOperationsFrom(RejectedDefaultApi::class));
     }
 
     public function testTheParameterAttributeOverridesLocationAndWireName(): void

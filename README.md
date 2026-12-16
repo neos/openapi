@@ -111,6 +111,11 @@ Nothing is inferred from position. An argument's source is decided by what it ca
 An argument with a default is an optional parameter, and stays optional all the way through: if the request omits
 it, it is left out of the call and the method's own default applies.
 
+A parameter outside the path is optional, too, if its type's schema declares a `default`. OpenAPI reads that as the
+value the server uses when the parameter is absent, and so does the runtime: an omitted parameter is built from the
+default exactly like a sent value, so the method is handed an instance without needing a default of its own. Where
+the signature has one as well, the schema's wins, since it is the one the document promises.
+
 A query parameter whose type is an object is read from brackets, `?filter[status]=draft&filter[minPosts]=2` for an
 argument `$filter`, and documented with OpenAPI's `deepObject` style, so clients send it that way.
 
@@ -160,6 +165,39 @@ assert(array_column($parameters, 'name') === ['slug', 'limit', 'X-Client-Id']);
 assert(array_column($parameters, 'in') === ['path', 'query', 'header']);
 // a path parameter is required by definition; the two with defaults are not, so they say nothing at all
 assert(array_column($parameters, 'required') === [true]);
+```
+
+A type whose schema declares a default makes its argument optional without a default in the signature:
+
+```php
+// ...
+final readonly class Offset implements ProvidesJsonSchema
+{
+    private function __construct(public int $value) {}
+
+    public static function schema(): JsonSchema
+    {
+        static $schema = null;
+        return $schema ??= IntegerSchema::create(default: 0, minimum: 0);
+    }
+}
+
+final class FeedApi
+{
+    #[Operation(path: '/feed', method: 'GET')]
+    public function feed(Offset $offset): Slug   // ?offset omitted: the method is handed Offset(0)
+    {
+        return Slug::fromString('feed');
+    }
+}
+
+$feedDocument = json_decode((string) json_encode($compiler->compile(
+    ApiDefinition::create(info: new InfoObject(title: 'Blog', version: '1.0.0'))->withOperationsFrom(FeedApi::class),
+)->document, JSON_THROW_ON_ERROR), true, flags: JSON_THROW_ON_ERROR);
+
+// optional, and the schema it points to says what an absent one is
+assert(!isset($feedDocument['paths']['/feed']['get']['parameters'][0]['required']));
+assert($feedDocument['components']['schemas']['Offset']['default'] === 0);
 ```
 
 ### Input that is always a string
@@ -577,6 +615,7 @@ Compilation is the one place reflection happens, and it fails loudly rather than
 | `#[AuthContext]` on an operation no security requirement covers | there would be no caller to hand over |
 | `#[AuthContext]` that is not nullable where anonymous access is allowed | `null` is what it would be handed |
 | an optional path parameter, or a missing return type | neither can be described |
+| a parameter whose schema declares a `default` that the schema itself rejects | it would be a 400 for a value the caller never sent |
 
 ```php
 // ...

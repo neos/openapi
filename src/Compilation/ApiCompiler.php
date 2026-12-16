@@ -368,8 +368,11 @@ final readonly class ApiCompiler
                         $name,
                     ), 1783500325);
                 }
+                $type = $this->typeOf($parameter, $where);
+                // a path parameter is required whatever its schema says, so only the others take a default
+                $default = $source === ArgumentSource::path ? null : self::parameterDefault($type, $name, $where);
                 $classified[] = new ClassifiedArgument(
-                    ArgumentBinding::fromRequest($name, $this->typeOf($parameter, $where), $source, $instance->name ?? $name, $source === ArgumentSource::path ? true : $required),
+                    ArgumentBinding::fromRequest($name, $type, $source, $instance->name ?? $name, $source === ArgumentSource::path || ($required && $default === null), $default),
                     $source,
                     $instance->description,
                     $instance->deprecated,
@@ -402,12 +405,35 @@ final readonly class ApiCompiler
                 ), 1783500327);
             }
 
+            $type = $this->typeOf($parameter, $where);
+            $default = self::parameterDefault($type, $name, $where);
             $classified[] = new ClassifiedArgument(
-                ArgumentBinding::fromRequest($name, $this->typeOf($parameter, $where), ArgumentSource::query, $name, $required),
+                ArgumentBinding::fromRequest($name, $type, ArgumentSource::query, $name, $required && $default === null, $default),
                 ArgumentSource::query,
             );
         }
         return $classified;
+    }
+
+    /**
+     * The value a parameter outside the path is built from when the request leaves it out: its type's schema
+     * `default`, or `null` if it declares none.
+     *
+     * Checked here, once: a default its own schema rejects is a mistake in the API, and found at request time it
+     * would be a 400 for a value the caller never sent.
+     */
+    private static function parameterDefault(TypeReference $type, string $name, string $where): mixed
+    {
+        $default = TypeBinding::defaultValue($type);
+        if ($default !== null && !TypeBinding::coerce($type, $default)->success) {
+            throw new InvalidApiDefinitionException(sprintf(
+                'The argument "$%s" of %s has a type whose schema declares the default %s, which the schema itself rejects',
+                $name,
+                $where,
+                json_encode($default, JSON_THROW_ON_ERROR),
+            ), 1783500424);
+        }
+        return $default;
     }
 
     /**

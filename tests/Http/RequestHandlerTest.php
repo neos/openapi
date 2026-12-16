@@ -21,6 +21,8 @@ use Neos\OpenApi\Tests\Http\Fixtures\Caller;
 use Neos\OpenApi\Tests\Http\Fixtures\NewTodo;
 use Neos\OpenApi\Tests\Http\Fixtures\TodoApi;
 use Neos\OpenApi\Tests\Http\Fixtures\TodoId;
+use Neos\OpenApi\Tests\Http\Fixtures\TodoOffset;
+use Neos\OpenApi\Tests\Http\Fixtures\TodoPageSize;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Psr\Http\Message\ResponseInterface;
@@ -155,6 +157,36 @@ final class RequestHandlerTest extends TestCase
         $this->handle('GET', '/todos');
 
         self::assertSame(['limit' => 2, 'client' => null], $this->api->lastArguments);
+    }
+
+    public function testAnAbsentParameterIsBuiltFromItsSchemasDefault(): void
+    {
+        $response = $this->handle('GET', '/pages');
+
+        self::assertSame(200, $response->getStatusCode());
+        self::assertInstanceOf(TodoOffset::class, $this->api->lastArguments['offset']);
+        self::assertSame(0, $this->api->lastArguments['offset']->value);
+        // the schema says what an absent one is, so the signature's own `null` is never handed over
+        self::assertInstanceOf(TodoPageSize::class, $this->api->lastArguments['pageSize']);
+        self::assertSame(10, $this->api->lastArguments['pageSize']->value);
+    }
+
+    public function testASentParameterTakesPrecedenceOverItsSchemasDefault(): void
+    {
+        $this->handle('GET', '/pages?offset=20', ['X-Page-Size' => '5']);
+
+        self::assertInstanceOf(TodoOffset::class, $this->api->lastArguments['offset']);
+        self::assertSame(20, $this->api->lastArguments['offset']->value);
+        self::assertInstanceOf(TodoPageSize::class, $this->api->lastArguments['pageSize']);
+        self::assertSame(5, $this->api->lastArguments['pageSize']->value);
+    }
+
+    public function testASentParameterIsValidatedEvenThoughItsSchemaDeclaresADefault(): void
+    {
+        $response = $this->handle('GET', '/pages?offset=-1');
+
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame('/query/offset', $this->issues($response)[0]['pointer']);
     }
 
     public function testAQueryParameterIsCoercedOutOfItsStringForm(): void
