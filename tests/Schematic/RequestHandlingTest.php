@@ -72,6 +72,15 @@ final class RequestHandlingTest extends TestCase
         self::assertSame(['everyone'], $this->decoded($this->handle('GET', '/authors')));
     }
 
+    public function testADeepObjectQueryParameterArrivesAsItsObject(): void
+    {
+        self::assertSame(['draft:2'], $this->decoded($this->handle('GET', '/drafts?filter[status]=draft&filter[minPosts]=2')));
+        self::assertSame(['published:0'], $this->decoded($this->handle('GET', '/drafts?filter[status]=published')));
+        self::assertSame(['everyone'], $this->decoded($this->handle('GET', '/drafts')));
+        self::assertSame(400, $this->handle('GET', '/drafts?filter[minPosts]=-1')->getStatusCode());
+        self::assertSame(400, $this->handle('GET', '/drafts?filter[unknown]=1')->getStatusCode());
+    }
+
     /**
      * The other half of the header the document describes: the value goes out through the very binding that
      * schema came from, so a `AuthorName` reaches the wire as the string its schema says it is.
@@ -97,6 +106,25 @@ final class RequestHandlingTest extends TestCase
         self::assertIsArray($issues);
         self::assertSame(['/path/name'], array_column($issues, 'pointer'));
         self::assertSame(['too_long'], array_column($issues, 'code'));
+    }
+
+    /**
+     * A value the schema accepts but the value object's constructor rejects is bad input too: the constructor's
+     * message arrives as an issue, and the response is a 400 rather than a 500.
+     */
+    public function testAValueTheConstructorRejectsBecomesA400NamingIt(): void
+    {
+        self::assertSame(['php,!legacy'], $this->decoded($this->handle('GET', '/posts?topics=php,!legacy')));
+
+        $response = $this->handle('GET', '/posts?topics=' . rawurlencode('!'));
+
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame('application/problem+json', $response->getHeaderLine('Content-Type'));
+        $issues = $this->decoded($response)['issues'];
+        self::assertIsArray($issues);
+        self::assertSame(['/query/topics'], array_column($issues, 'pointer'));
+        self::assertSame(['invalid_value'], array_column($issues, 'code'));
+        self::assertSame(['"!" names no topic'], array_column($issues, 'message'));
     }
 
     /**
