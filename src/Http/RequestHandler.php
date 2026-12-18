@@ -248,6 +248,13 @@ final readonly class RequestHandler implements RequestHandlerInterface
                 continue;
             }
             $raw = $this->rawParameter($binding, $request, $variables);
+            if ($raw === null && $binding->default !== null) {
+                // absent, but its schema says what an absent one is: built like a sent value, so the method is
+                // handed an instance, never a stand-in of its own. The compiler checked the default against the
+                // schema, so a failure here is the API's mistake, not the caller's.
+                $arguments[$binding->argumentName] = TypeBinding::coerce($binding->type, $binding->default)->value();
+                continue;
+            }
             if ($raw === null) {
                 if ($binding->required) {
                     $issues = $issues->withAppended(Issue::create(

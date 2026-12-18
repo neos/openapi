@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Neos\OpenApi\Binding;
 
+use Neos\JsonSchema\AnySchema;
+use Neos\JsonSchema\ArraySchema;
 use Neos\JsonSchema\BooleanSchema;
 use Neos\JsonSchema\IntegerSchema;
 use Neos\JsonSchema\NumberSchema;
@@ -88,6 +90,29 @@ final class TypeBinding
         }
         $built = Schematic::instantiate(self::describedClass($className), $value);
         return $built->success ? CoercionOutcome::ok($built->value()) : CoercionOutcome::failed($built->issues);
+    }
+
+    /**
+     * The value a parameter of this type takes when the request leaves it out: the `default` its schema declares,
+     * or `null` when it declares none.
+     *
+     * OpenAPI reads a parameter schema's `default` as exactly that — what the server uses when the parameter is
+     * absent — so the runtime takes the document at its word instead of keeping a second default of its own. The
+     * value is a JSON value, ready for {@see self::coerce()}; a builtin type has no schema to declare one.
+     */
+    public static function defaultValue(TypeReference $type): mixed
+    {
+        $schema = self::schemaFor($type);
+        return match (true) {
+            $schema instanceof AnySchema,
+            $schema instanceof ArraySchema,
+            $schema instanceof BooleanSchema,
+            $schema instanceof IntegerSchema,
+            $schema instanceof NumberSchema,
+            $schema instanceof ObjectSchema,
+            $schema instanceof StringSchema => $schema->default,
+            default => null,
+        };
     }
 
     /**

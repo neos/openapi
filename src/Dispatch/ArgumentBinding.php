@@ -25,6 +25,11 @@ final readonly class ArgumentBinding
          */
         public string $wireName,
         public bool $required,
+        /**
+         * The JSON value an absent parameter is built from — its type's schema `default` — or `null` if it has
+         * none and the method's own default applies. Only ever set for a parameter outside the path.
+         */
+        public mixed $default = null,
     ) {}
 
     public static function fromRequest(
@@ -33,8 +38,9 @@ final readonly class ArgumentBinding
         ArgumentSource $source,
         string $wireName,
         bool $required,
+        mixed $default = null,
     ): self {
-        return new self($argumentName, $type, $source, $wireName, $required);
+        return new self($argumentName, $type, $source, $wireName, $required, $default);
     }
 
     public static function body(string $argumentName, TypeReference $type, bool $required): self

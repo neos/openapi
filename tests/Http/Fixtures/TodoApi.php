@@ -105,6 +105,20 @@ final class TodoApi
     }
 
     /**
+     * Two parameters whose types' schemas declare a default: an absent one is built from it, whether the signature
+     * has a default of its own or not.
+     */
+    #[Operation(path: '/pages', method: 'GET')]
+    public function page(
+        TodoOffset $offset,
+        #[Parameter(in: ParameterLocation::header, name: 'X-Page-Size')]
+        TodoPageSize|null $pageSize = null,
+    ): Todos {
+        $this->lastArguments = ['offset' => $offset, 'pageSize' => $pageSize];
+        return Todos::of();
+    }
+
+    /**
      * Two required query parameters, so a request missing both is rejected for both at once.
      */
     #[Operation(path: '/reports', method: 'GET')]
