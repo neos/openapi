@@ -56,6 +56,15 @@ final class TypeBinding
     }
 
     /**
+     * Whether a value of this type serializes to a string — a plain `string`, a string-backed value object or a
+     * string-backed enum. Only such a body can go out as it is, under a media type that is not JSON.
+     */
+    public static function isString(TypeReference $type): bool
+    {
+        return self::schemaFor($type) instanceof StringSchema;
+    }
+
+    /**
      * Turn raw request data — a query string value, a decoded JSON body — into an instance of this type.
      *
      * A JSON body arrives with real types, so `{"age": "45"}` is a string and is rejected as one. Every other
@@ -108,7 +117,7 @@ final class TypeBinding
      * described, not in a request, so it is refused the way the compiler refuses an unsupported type.
      *
      * @param class-string $className
-     * @internal also reached from {@see SchemaHoister} and {@see \Neos\OpenApi\Compilation\ApiCompiler}
+     * @internal also reached from {@see SchemaHoister}
      */
     public static function ownSchema(string $className): JsonSchema
     {

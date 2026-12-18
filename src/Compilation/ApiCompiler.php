@@ -6,7 +6,6 @@ namespace Neos\OpenApi\Compilation;
 
 use Neos\JsonSchema\AnyOfSchema;
 use Neos\JsonSchema\Schema as JsonSchema;
-use Neos\JsonSchema\StringSchema;
 use Neos\OpenApi\ApiDefinition;
 use Neos\OpenApi\Attributes\AuthContext;
 use Neos\OpenApi\Attributes\Operation;
@@ -450,21 +449,31 @@ final readonly class ApiCompiler
      */
     private function compileResponses(array $branches, SchemaComponents $components): ResponsesObject
     {
-        $responses = ResponsesObject::create();
+        // several branches may answer the same status — JSON or HTML, say — and then share its entry, each under
+        // its own media type, rather than the last one silently replacing the others
+        /** @var array<int, ResponseObject> $byStatus */
+        $byStatus = [];
         foreach ($branches['apiResponses'] as $responseClassName) {
-            $responses = $responses->with($responseClassName::statusCode(), $this->apiResponse($responseClassName, $components));
+            $status = $responseClassName::statusCode()->value;
+            $response = $this->apiResponse($responseClassName, $components);
+            $byStatus[$status] = isset($byStatus[$status]) ? self::merged($byStatus[$status], $response, $status) : $response;
         }
         if ($branches['successes'] !== []) {
             $schemas = array_map(
                 static fn(TypeReference $type): JsonSchema => TypeBinding::jsonSchema($type, $components),
                 $branches['successes'],
             );
-            $responses = $responses->with(HttpStatusCode::fromInteger(200), new ResponseObject(
+            $response = new ResponseObject(
                 description: 'OK',
                 content: MediaTypeObjectMap::json(new MediaTypeObject(
                     schema: count($schemas) === 1 ? $schemas[0] : AnyOfSchema::create(...$schemas),
                 )),
-            ));
+            );
+            $byStatus[200] = isset($byStatus[200]) ? self::merged($byStatus[200], $response, 200) : $response;
+        }
+        $responses = ResponsesObject::create();
+        foreach ($byStatus as $status => $response) {
+            $responses = $responses->with(HttpStatusCode::fromInteger($status), $response);
         }
         // a `void` branch is a response the runtime really does emit, so the document has to say so — the
         // handler answers it with a bodyless 204
@@ -483,7 +492,14 @@ final readonly class ApiCompiler
         $content = null;
         if ($bodyType !== null) {
             $contentType = $responseClassName::contentType() ?? MediaTypeRange::fromString('application/json');
-            if (!$contentType->isJson() && !self::isStringType($bodyType)) {
+            if (!$contentType->isConcrete()) {
+                throw new InvalidApiDefinitionException(sprintf(
+                    'The response %s has the content type "%s", which is a range: a response goes out as one concrete media type',
+                    $responseClassName,
+                    $contentType->value,
+                ), 1783500336);
+            }
+            if (!$contentType->isJson() && ($bodyType->nullable || !TypeBinding::isString($bodyType))) {
                 throw new InvalidApiDefinitionException(sprintf(
                     'The response %s has the content type "%s", which is not JSON: its body is written as it is, so its body type must be a string or a class with a string schema, not %s',
                     $responseClassName,
@@ -505,19 +521,50 @@ final readonly class ApiCompiler
     }
 
     /**
-     * Whether a value of this type serializes to a string — the only body a response that is not JSON can write,
-     * since such a body goes out as it is rather than encoded. A string-backed value object counts, so an HTML
-     * fragment can be a type of its own.
+     * One entry for two branches that answer the same status. Each keeps its own media type, so the document
+     * describes whichever one the operation returns; two branches under the *same* media type could not be told
+     * apart by a client, and are refused.
      */
-    private static function isStringType(TypeReference $type): bool
+    private static function merged(ResponseObject $existing, ResponseObject $added, int $status): ResponseObject
     {
-        if ($type->nullable) {
-            return false;
+        $content = $existing->content;
+        foreach ($added->content ?? [] as $mediaType => $mediaTypeObject) {
+            if ($content?->match(MediaTypeRange::fromString($mediaType)) !== null) {
+                throw new InvalidApiDefinitionException(sprintf(
+                    'Two responses ("%s" and "%s") answer %d with the content type "%s": give them different status codes or content types',
+                    $existing->description,
+                    $added->description,
+                    $status,
+                    $mediaType,
+                ), 1783500337);
+            }
+            $content = ($content ?? MediaTypeObjectMap::create())->with(MediaTypeRange::fromString($mediaType), $mediaTypeObject);
         }
-        $className = $type->className();
-        return $className === null
-            ? $type->builtinType() === BuiltinType::string
-            : TypeBinding::ownSchema($className) instanceof StringSchema;
+        $headers = $existing->headers;
+        foreach ($added->headers ?? [] as $name => $header) {
+            $taken = array_change_key_case($headers?->jsonSerialize() ?? []);
+            if (array_key_exists(strtolower($name), $taken)) {
+                if ($taken[strtolower($name)] == $header) {
+                    // the same header, declared alike by both
+                    continue;
+                }
+                throw new InvalidApiDefinitionException(sprintf(
+                    'Two responses ("%s" and "%s") answer %d with differently declared headers "%s": declare them alike, or give the responses different status codes',
+                    $existing->description,
+                    $added->description,
+                    $status,
+                    $name,
+                ), 1783500338);
+            }
+            $headers = ($headers ?? HeaderOrReferenceObjectMap::create())->with($name, $header);
+        }
+        return new ResponseObject(
+            description: $existing->description === $added->description
+                ? $existing->description
+                : $existing->description . "\n\n" . $added->description,
+            headers: $headers,
+            content: $content,
+        );
     }
 
     /**

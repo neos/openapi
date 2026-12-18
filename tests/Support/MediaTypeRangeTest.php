@@ -22,7 +22,8 @@ final class MediaTypeRangeTest extends TestCase
             'in upper case' => ['Application/LD+JSON', true],
             'HTML' => ['text/html', false],
             'a +xml suffix' => ['application/rss+xml', false],
-            'JSON in another top-level type' => ['text/json', false],
+            'JSON in another top-level type' => ['text/json', true],
+            'a json prefix only' => ['application/jsonp', false],
             'a wildcard' => ['application/*', false],
         ];
     }

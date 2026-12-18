@@ -571,9 +571,16 @@ final readonly class RequestHandler implements RequestHandlerInterface
         return $prefixed;
     }
 
+    /**
+     * Whether an incoming `Content-Type` header names JSON, by the same rule a response body is encoded by. A
+     * header that is no media type at all is not JSON.
+     */
     private static function isJson(string $contentType): bool
     {
-        $mediaType = trim(explode(';', $contentType, 2)[0]);
-        return $mediaType === '' || str_ends_with($mediaType, '/json') || str_ends_with($mediaType, '+json');
+        try {
+            return MediaTypeRange::fromString(trim($contentType))->isJson();
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
     }
 }
