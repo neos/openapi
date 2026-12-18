@@ -109,6 +109,25 @@ final class RequestHandlingTest extends TestCase
     }
 
     /**
+     * A value the schema accepts but the value object's constructor rejects is bad input too: the constructor's
+     * message arrives as an issue, and the response is a 400 rather than a 500.
+     */
+    public function testAValueTheConstructorRejectsBecomesA400NamingIt(): void
+    {
+        self::assertSame(['php,!legacy'], $this->decoded($this->handle('GET', '/posts?topics=php,!legacy')));
+
+        $response = $this->handle('GET', '/posts?topics=' . rawurlencode('!'));
+
+        self::assertSame(400, $response->getStatusCode());
+        self::assertSame('application/problem+json', $response->getHeaderLine('Content-Type'));
+        $issues = $this->decoded($response)['issues'];
+        self::assertIsArray($issues);
+        self::assertSame(['/query/topics'], array_column($issues, 'pointer'));
+        self::assertSame(['invalid_value'], array_column($issues, 'code'));
+        self::assertSame(['"!" names no topic'], array_column($issues, 'message'));
+    }
+
+    /**
      * The document promises `application/problem+json` for a 400, and this is the payload that arrives — the same
      * class, through the same schema.
      */
