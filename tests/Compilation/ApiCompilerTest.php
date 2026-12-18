@@ -568,6 +568,88 @@ final class ApiCompilerTest extends TestCase
     }
 
     /**
+     * A body that is not JSON is described under its own media type, by the schema of a string — here a
+     * string-backed value object, which stays a component like any other type.
+     */
+    public function testAResponseThatIsNotJsonIsDescribedUnderItsOwnMediaType(): void
+    {
+        $document = $this->document($this->compiler->compile($this->definition()->withOperationsFrom(Fixtures\PageApi::class)));
+
+        self::assertSame(
+            ['text/html' => ['schema' => ['$ref' => '#/components/schemas/PostTitle']]],
+            $this->arrayAt($document, 'paths', '/posts/{slug}/page', 'get', 'responses', 200, 'content'),
+        );
+    }
+
+    /**
+     * Such a body is written as it is, so only a string can be one: an object would have to be encoded somehow,
+     * and which encoding a media type like `text/html` means is not something to guess.
+     */
+    public function testAResponseThatIsNotJsonMustHaveAStringBody(): void
+    {
+        $this->expectException(InvalidApiDefinitionException::class);
+        $this->expectExceptionCode(1783500422);
+        $this->compiler->compile($this->definition()->withOperationsFrom(Fixtures\Invalid\ObjectPageApi::class));
+    }
+
+    /**
+     * Two branches answering the same status — the same post as JSON or as HTML — share its entry, each under its
+     * own media type, so the document still describes whichever one the operation returns.
+     */
+    public function testBranchesAnsweringTheSameStatusShareItsEntryUnderTheirOwnMediaTypes(): void
+    {
+        $document = $this->document($this->compiler->compile($this->definition()->withOperationsFrom(Fixtures\PageApi::class)));
+
+        $response = $this->arrayAt($document, 'paths', '/posts/{slug}', 'get', 'responses', 200);
+        self::assertSame(
+            [
+                'text/html' => ['schema' => ['$ref' => '#/components/schemas/PostTitle']],
+                'application/json' => ['schema' => ['$ref' => '#/components/schemas/Post']],
+            ],
+            $response['content'],
+        );
+        self::assertSame("The post as HTML\n\nOK", $response['description']);
+    }
+
+    public function testAStringBackedEnumCanBeABodyThatIsNotJson(): void
+    {
+        $document = $this->document($this->compiler->compile($this->definition()->withOperationsFrom(Fixtures\PageApi::class)));
+
+        self::assertSame(
+            ['text/plain' => ['schema' => ['$ref' => '#/components/schemas/PostStatus']]],
+            $this->arrayAt($document, 'paths', '/posts/{slug}/status', 'get', 'responses', 200, 'content'),
+        );
+    }
+
+    /**
+     * A response goes out under one media type, which a range like `text/*` is not.
+     */
+    public function testAResponseContentTypeMustBeConcrete(): void
+    {
+        $this->expectException(InvalidApiDefinitionException::class);
+        $this->expectExceptionCode(1783500336);
+        $this->compiler->compile($this->definition()->withOperationsFrom(Fixtures\Invalid\WildcardPageApi::class));
+    }
+
+    /**
+     * Under the same status and media type a client could not tell two branches apart — parameters such as a
+     * charset do not make a media type a different one.
+     */
+    public function testTwoBranchesMustNotAnswerTheSameStatusWithTheSameMediaType(): void
+    {
+        $this->expectException(InvalidApiDefinitionException::class);
+        $this->expectExceptionCode(1783500337);
+        $this->compiler->compile($this->definition()->withOperationsFrom(Fixtures\Invalid\TwoPagesApi::class));
+    }
+
+    public function testTwoBranchesMustNotDeclareTheSameHeaderOfTheSameStatusDifferently(): void
+    {
+        $this->expectException(InvalidApiDefinitionException::class);
+        $this->expectExceptionCode(1783500338);
+        $this->compiler->compile($this->definition()->withOperationsFrom(Fixtures\Invalid\ConflictingHeadersApi::class));
+    }
+
+    /**
      * Unions describe what an operation *answers*, never what it takes. Going out the value exists, so which
      * branch it is can simply be asked; coming in there is only primitives, and deciding which branch to build
      * them into is a question nothing here can answer.

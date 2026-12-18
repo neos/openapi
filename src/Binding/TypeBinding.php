@@ -57,6 +57,15 @@ final class TypeBinding
     }
 
     /**
+     * Whether a value of this type serializes to a string — a plain `string`, a string-backed value object or a
+     * string-backed enum. Only such a body can go out as it is, under a media type that is not JSON.
+     */
+    public static function isString(TypeReference $type): bool
+    {
+        return self::schemaFor($type) instanceof StringSchema;
+    }
+
+    /**
      * Whether a value of this type is a JSON object, which a request parameter can only carry in a style of its own
      */
     public static function isObject(TypeReference $type): bool

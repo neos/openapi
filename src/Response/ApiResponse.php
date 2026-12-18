@@ -35,7 +35,13 @@ interface ApiResponse
     public static function bodyType(): TypeReference|null;
 
     /**
-     * `null` for a response with no body; otherwise the media type its body is rendered as.
+     * `null` for a response with no body; otherwise the one concrete media type its body is rendered as — `null`
+     * with a body means `application/json`.
+     *
+     * A JSON media type (`application/json`, or a `+json` suffix such as `application/problem+json`) is encoded as
+     * JSON. Any other one is written as the string the body serializes to, so {@see self::bodyType()} must then be
+     * a `string`, a string-backed value object or a string-backed enum. Nothing is escaped: an HTML body has to be
+     * safe HTML already.
      */
     public static function contentType(): MediaTypeRange|null;
 
