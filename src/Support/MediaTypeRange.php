@@ -49,6 +49,18 @@ final class MediaTypeRange implements JsonSerializable
         return $this->type !== '*' && $this->subtype !== '*';
     }
 
+    /**
+     * Whether a body of this media type is JSON — a `json` subtype such as `application/json` (or the unregistered
+     * but common `text/json`), or a `+json` structured syntax suffix such as `application/problem+json` (RFC 6839).
+     * The one rule for both directions: a request body of such a type is decoded, a response body encoded, and a
+     * response body of any other type is written as it is.
+     */
+    public function isJson(): bool
+    {
+        $subtype = strtolower($this->subtype);
+        return $subtype === 'json' || str_ends_with($subtype, '+json');
+    }
+
     public function jsonSerialize(): string
     {
         return $this->value;
